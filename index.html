@@ -44,10 +44,16 @@ const worth=g=>Math.pow(2,g.e+g.h-1);
 const ease=e=>Math.pow(2,e)*Math.max(.4,Math.pow(.9,e));
 const goal=g=>g.awake?FLOOR*Math.pow(3,g.h-1)*ease(g.e):WAKE*ease(g.e);
 const inMap=(x,y)=>Math.abs(x)<=S.r&&Math.abs(y)<=S.r;
-const genAt=(x,y)=>S.gens.find(g=>g.x===x&&g.y===y);
+/* ORANGE PHONE EDIT: quick lookups, so the field can keep growing without slowing down */
+let gi={a:null,n:-1,m:null},pc={p:null,n:0};
+function genAt(x,y){
+  if(gi.a!==S.gens||gi.n!==S.gens.length)gi={a:S.gens,n:S.gens.length,m:new Map(S.gens.map(g=>[k(g.x,g.y),g]))};
+  return gi.m.get(k(x,y));
+}
+function pave(c){if(S.paved[c])return false;pavedCount();S.paved[c]=1;pc.n++;return true}
 const near=(a,b)=>a!==b&&Math.abs(a.x-b.x)<=2&&Math.abs(a.y-b.y)<=2;
 const mapCells=()=>(2*S.r+1)**2;
-const pavedCount=()=>Object.keys(S.paved).length;
+function pavedCount(){if(pc.p!==S.paved)pc={p:S.paved,n:Object.keys(S.paved).length};return pc.n}
 
 /* Ground is shared: a cell touched by two growing tiles is worth half to each. */
 function shares(){
@@ -95,7 +101,7 @@ function give(g,v,from){   // one new tile goes to g
   if(spot){
     S.tiles[spot[2]]={v,b:g.stage,o:g.id};
     if(live){fly.push({from,x1:spot[0],y1:spot[1],c:spot[2],v,b:g.stage,t:0,d:.28})}
-    if(!S.paved[spot[2]]){S.paved[spot[2]]=1;growMap()}
+    if(pave(spot[2]))growMap();
   }else{                   // ring has no room, so the middle holds it
     eat(g);g.bank++;g.pot+=v;
   }
@@ -151,7 +157,7 @@ function canBreak(g){
   if(S.gens.some(o=>!o.awake))return 'RAISE ONE NEW TILE AT A TIME.';
   if(g.feed)return 'IT IS FEEDING. TAP GROW FIRST.';
   if(!ringTiles(g).length)return 'NO LOOSE TILE YET. GIVE IT A SPIN.';
-  if(!freeCells().length)return 'NO ROOM ON THE MAP.';
+  if(S.gens.length>=mapCells())return 'NO ROOM ON THE MAP.';
   return '';
 }
 function freeCells(){
@@ -171,7 +177,7 @@ function breakOff(c,tx,ty){
 function settle(){
   const w=S.walker;S.walker=null;
   const g=newGen(w.tx,w.ty,w.e);S.gens.push(g);shareDirty=true;
-  if(!S.paved[k(g.x,g.y)]){S.paved[k(g.x,g.y)]=1;growMap()}
+  if(pave(k(g.x,g.y)))growMap();
   ui.sel=g.id;sfx('land');
 }
 function catchUp(sec){
@@ -239,6 +245,10 @@ function poly(p,c){
     if(r>=l)hl(Math.round(l),Math.round(r),y,c);
   }
 }
+function slope(p,q){       // grid line, only the part on screen
+  const s=q[1]>p[1]?.5:-.5,a=Math.max(0,Math.round(p[0])),b=Math.min(W-1,clipR-1,Math.round(q[0]));
+  for(let x=a;x<=b;x++)dotAt(x,Math.round(p[1]+(x-p[0])*s),B);
+}
 function edge(p,c){for(let i=0;i<p.length;i++){const u=p[i],v=p[(i+1)%p.length];line(u[0],u[1],v[0],v[1],c)}}
 const tw_=(s,z=1)=>s.length*6*z-z;
 function text(s,x,y,c=B,z=1){
@@ -253,7 +263,7 @@ const ctext=(s,x,y,c,z=1)=>text(s,x-tw_(String(s),z)/2,y,c,z);
 function wrap(s,n){const o=[];let l='';for(const w of s.split(' ')){if((l+' '+w).trim().length>n){o.push(l);l=w}else l=(l+' '+w).trim()}if(l)o.push(l);return o}
 
 /* ============ LOOK ============ */
-const ZOOM=[24,40,60];
+const ZOOM=[24,36,60];
 const ui={sel:1,z:1,cx:0,cy:0,pick:null,msg:'',msgT:0,help:0,sure:0,away:'',hold:null,btn:[],down:null};
 const vis=new Map();      // smooth spin and height for each tile
 let area={x:0,y:0,w:0,h:0},T=0;
@@ -264,7 +274,7 @@ function uniso(sx,sy){const t=TW(),a=(sx-area.x-area.w/2+ui.cx)/(t/2),b=(sy-area
 function V(g){let v=vis.get(g.id);if(!v){v={a:g.turn,h:g.h,bump:0};vis.set(g.id,v)}return v}
 const flat=()=>!!ui.pick;
 const tall=g=>flat()?1:V(g).h;
-const wide=g=>Math.min(.96,.7+.05*(V(g).h-1));
+const wide=()=>1;        // ORANGE PHONE EDIT: a piece fills its spot and touches the wall
 
 function prism(sx,sy,size,th,z0,z1,o={}){
   const t=TW(),R=size*Math.SQRT1_2,c=[];
@@ -293,7 +303,7 @@ function prism(sx,sy,size,th,z0,z1,o={}){
 }
 function slab(sx,sy,v,b,lift=0){
   const t=TW(),th=Math.max(2,Math.round(t/13));
-  prism(sx,sy,.8,0,lift,lift+th,{black:b});
+  prism(sx,sy,1,0,lift,lift+th,{black:b});
   if(ui.z>0){const s=fmt(b?v*9:v);if(tw_(s)<t*.7)ctext(s,sx+1,sy-lift-th-3,b?A:B)}
 }
 function drawGen(g){
@@ -301,7 +311,8 @@ function drawGen(g){
   const fr=g.turn-v.a,hop=Math.sin(Math.PI*Math.min(1,Math.abs(fr)))*fh*.35;
   const base=Math.max(0,(hh-1)*fh);
   if(base>0)prism(sx,sy,w,0,0,base,{floors:fh});
-  prism(sx,sy,w,v.a*Math.PI/2,base+hop,base+hop+fh+v.bump*3,{pie:g.q,cross:true,stage:g.stage});
+  const th=v.a*Math.PI/2,fit=w/(Math.abs(Math.cos(th))+Math.abs(Math.sin(th))); // stays inside its spot while turning
+  prism(sx,sy,fit,th,base+hop,base+hop+fh+v.bump*3,{pie:g.q,cross:true,stage:g.stage});
 }
 function plate(g){
   const [sx,sy]=iso(g.x,g.y),y=Math.round(sy-tall(g)*FH()-TW()/4-13);
@@ -348,19 +359,19 @@ function draw(){
   const {P,land}=layout(),t=TW();
   const sel=S.gens.find(g=>g.id===ui.sel)||S.gens[0];ui.sel=sel.id;
   clipT=22;clipB=land?H:P.y;clipR=land?P.x:W;
-  // ground
-  const r=S.r;
-  for(let x=-r;x<=r;x++)for(let y=-r;y<=r;y++){
-    const [sx,sy]=iso(x,y);
-    if(S.paved[k(x,y)])edge([[sx,sy-t/4],[sx+t/2,sy],[sx,sy+t/4],[sx-t/2,sy]],B);
-    else rect(Math.round(sx)-1,Math.round(sy),2,1,B);
+  // ORANGE PHONE EDIT: one even grid, same wall on all four sides, any map size
+  const r=S.r,q=r+.5;
+  for(let i=0;i<4;i++){const e=q+2*i/t,L=iso(-e,e),R=iso(e,-e),U=iso(-e,-e),D=iso(e,e);slope(L,U);slope(L,D);slope(U,R);slope(D,R)}
+  for(let i=-q;i<=q;i++){slope(iso(-q,i),iso(q,i));slope(iso(i,q),iso(i,-q))}
+  const cs=[[area.x,area.y],[area.x+area.w,area.y],[area.x,area.y+area.h],[area.x+area.w,area.y+area.h]].map(p=>uniso(...p));
+  const lim=(i,f)=>Math.max(-r,Math.min(r,f(...cs.map(c=>c[i]))));
+  const xa=lim(0,Math.min),xb=lim(0,Math.max),ya=lim(1,Math.min),yb=lim(1,Math.max);
+  for(let x=xa;x<=xb;x++)for(let y=ya;y<=yb;y++)if(!S.paved[k(x,y)]){
+    const [sx,sy]=iso(x,y);rect(Math.round(sx)-1,Math.round(sy),2,1,B);
   }
-  const c4=[iso(-r-.5,-r-.5),iso(r+.5,-r-.5),iso(r+.5,r+.5),iso(-r-.5,r+.5)];
-  edge(c4,B);edge(c4.map(p=>[p[0],p[1]+1]),B);
-  for(let i=1;i<3;i++){const a=c4[i],b=c4[i+1],d=Math.round(t/8);poly([a,b,[b[0],b[1]+d],[a[0],a[1]+d]],B)}
   // ring around the chosen tile
   if(!ui.pick){
-    const m=(o)=>[iso(sel.x-1.5-o,sel.y-1.5-o),iso(sel.x+1.5+o,sel.y-1.5-o),iso(sel.x+1.5+o,sel.y+1.5+o),iso(sel.x-1.5-o,sel.y+1.5+o)];
+    const e=v=>Math.max(-q,Math.min(q,v)),m=o=>[iso(e(sel.x-1.5-o),e(sel.y-1.5-o)),iso(e(sel.x+1.5+o),e(sel.y-1.5-o)),iso(e(sel.x+1.5+o),e(sel.y+1.5+o)),iso(e(sel.x-1.5-o),e(sel.y+1.5+o))];
     edge(m(0),B);edge(m(.05),B);
   }
   const seen=(x,y,h)=>{const [a,b]=iso(x,y);return a>area.x-t&&a<area.x+area.w+t&&b>area.y-t&&b-h<area.y+area.h+t};
